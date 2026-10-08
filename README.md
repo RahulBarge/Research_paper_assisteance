@@ -27,7 +27,10 @@ flowchart LR
   BM25 --> Fuse[Normalized hybrid fusion]
   Vector --> Fuse
   Fuse --> Rerank[Cross-encoder reranking]
-  Rerank --> Generate[Grounded Gemini answer]
+  Rerank --> Context[Deduplicated, bounded context]
+  Context --> Graph[LangGraph workflow]
+  Graph --> Generate[Grounded Gemini answer]
+  Generate --> Verify[Citation verification]
 ```
 
 ## Requirements
@@ -69,7 +72,9 @@ Ask questions with `POST /api/qa/ask`, for example:
 {"question":"What result did the paper report?","document_id":"<document UUID>","top_k":6}
 ```
 
-Retrieval uses BM25 over PostgreSQL chunks plus Qdrant vector search. Scores are min-max normalized per retriever and fused using `HYBRID_VECTOR_WEIGHT` (default 0.5); the merged candidate pool defaults to 24 before cross-encoder reranking. Reranking falls back to hybrid order if its model cannot load. The answer prompt is versioned at `prompts/answer/v1.txt` and instructs Gemini to cite only supplied source markers.
+Create collections with `POST /api/collections` (`name`, optional `description`), list them with `GET /api/collections`, and inspect or update one with `GET`/`PATCH /api/collections/{id}`. Collection-scoped questions use `collection_id`; the answer response includes a `conversation_id` that can be sent with later questions for bounded conversational memory. Assistant turns and verified citations are stored in PostgreSQL.
+
+Retrieval uses BM25 over PostgreSQL chunks plus Qdrant vector search. Scores are min-max normalized per retriever and fused using `HYBRID_VECTOR_WEIGHT` (default 0.5); the merged candidate pool defaults to 24 before cross-encoder reranking. Reranking falls back to hybrid order if its model cannot load. LangGraph runs query analysis, selective follow-up rewriting, retrieval, reranking, context construction, generation, citation verification, and an evidence quality check. Citation verification removes unsupported or invalidly cited sentences using a conservative lexical overlap check. Answer prompts are versioned under `prompts/answer/`; follow-up rewriting uses `prompts/query_rewrite/`.
 
 Apply database migrations from the repository root after starting PostgreSQL:
 

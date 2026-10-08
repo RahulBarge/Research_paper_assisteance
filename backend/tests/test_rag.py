@@ -73,7 +73,7 @@ def test_rag_passes_evidence_and_preserves_source_metadata() -> None:
     retriever = FakeRetriever([chunk])
 
     class FakeGeneration:
-        def generate(self, question, context):
+        def generate(self, question, context, **_kwargs):
             assert question == "What was accuracy?"
             assert "Page: 6" in context
             return "Accuracy was 91% [SOURCE 1].", 0.01

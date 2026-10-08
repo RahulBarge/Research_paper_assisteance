@@ -41,10 +41,23 @@ class GenerationService:
                 raise GenerationError("GEMINI_API_KEY is required for answer generation") from exc
         self.client = client
 
-    def generate(self, question: str, context: str, *, language: str | None = None) -> tuple[str, float]:
+    def generate(
+        self,
+        question: str,
+        context: str,
+        *,
+        language: str | None = None,
+        history: list[dict[str, str]] | None = None,
+    ) -> tuple[str, float]:
         prompt_path = _prompt_path(self.settings.prompt_version)
         template = prompt_path.read_text(encoding="utf-8")
-        request = template.format(question=question, context=context, language=language or "the user's language")
+        history_text = "\n".join(f"{item['role']}: {item['content']}" for item in (history or [])) or "No prior conversation."
+        request = template.format(
+            question=question,
+            context=context,
+            language=language or "the user's language",
+            history=history_text,
+        )
         started = perf_counter()
         try:
             response = self.client.generate_content(

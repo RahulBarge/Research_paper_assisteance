@@ -75,6 +75,19 @@ class QdrantVectorStore:
             wait=True,
         )
 
+    def delete_collection_documents(self, collection_id: UUID) -> None:
+        if not self.client.collection_exists(self.collection_name):
+            return
+        self.client.delete(
+            collection_name=self.collection_name,
+            points_selector=models.FilterSelector(
+                filter=models.Filter(
+                    must=[models.FieldCondition(key="collection_id", match=models.MatchValue(value=str(collection_id)))]
+                )
+            ),
+            wait=True,
+        )
+
     def search(
         self,
         vector: list[float],

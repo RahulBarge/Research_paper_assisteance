@@ -1,20 +1,18 @@
-"""Baseline vector-retrieval RAG service."""
+"""Public RAG service backed by the typed LangGraph workflow."""
 
 from app.core.config import get_settings
-from app.generation.context import build_context
+from app.core.constants import INSUFFICIENT_EVIDENCE
 from app.generation.gemini import GenerationService
+from app.orchestration.workflow import RAGWorkflow
 from app.retrieval.models import RetrievalFilters
-from app.retrieval.vector import VectorRetriever
-from app.reranking.cross_encoder import HybridRerankingRetriever
 from app.schemas.questions import AnswerResponse, SourceResponse
-
-INSUFFICIENT_EVIDENCE = "The available sources do not provide enough evidence to answer this confidently."
 
 
 class RAGService:
-    def __init__(self, retriever: VectorRetriever | None = None, generation: GenerationService | None = None) -> None:
+    def __init__(self, retriever=None, generation: GenerationService | None = None, reranker=None) -> None:
         self.retriever = retriever
         self.generation = generation
+        self.reranker = reranker
 
     def ask(
         self,
@@ -23,22 +21,33 @@ class RAGService:
         filters: RetrievalFilters | None = None,
         top_k: int | None = None,
         session=None,
+        history: list[dict[str, str]] | None = None,
+        language: str | None = None,
     ) -> AnswerResponse:
         settings = get_settings()
-        retriever = self.retriever or (
-            HybridRerankingRetriever(session) if session is not None else VectorRetriever()
+        workflow = RAGWorkflow(
+            retriever=self.retriever,
+            reranker=self.reranker,
+            generation=self.generation,
         )
-        chunks = retriever.retrieve(question, filters=filters, top_k=top_k or settings.hybrid_top_k)
-        if not chunks:
-            return AnswerResponse(answer=INSUFFICIENT_EVIDENCE, sources=[], retrieval_count=0)
-        context, source_data = build_context(chunks)
-        generation = self.generation or GenerationService()
-        answer, latency = generation.generate(question, context)
+        state = workflow.invoke(
+            {
+                "question": question,
+                "filters": filters,
+                "top_k": top_k or settings.rerank_top_k,
+                "session": session,
+                "history": history or [],
+                "language": language,
+            }
+        )
         return AnswerResponse(
-            answer=answer,
-            sources=[SourceResponse(**source) for source in source_data],
-            model=settings.gemini_generation_model,
-            prompt_version=settings.prompt_version,
-            retrieval_count=len(chunks),
-            generation_seconds=latency,
+            answer=state.get("answer", INSUFFICIENT_EVIDENCE),
+            sources=[SourceResponse(**source) for source in state.get("sources", [])],
+            model=settings.gemini_generation_model if state.get("generation_seconds") is not None else None,
+            prompt_version=settings.prompt_version if state.get("generation_seconds") is not None else None,
+            retrieval_count=len(state.get("candidates", [])),
+            generation_seconds=state.get("generation_seconds"),
+            rewritten_query=state.get("rewritten_query"),
+            query_category=state.get("query_category"),
+            removed_claim_count=state.get("removed_claim_count", 0),
         )

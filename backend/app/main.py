@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from app.api.health import router as health_router
 from app.api.documents import router as documents_router
 from app.api.questions import router as questions_router
+from app.api.collections import router as collections_router
 from app.core.clients import close_service_clients
 from app.core.config import get_settings
 from app.core.database import dispose_database
@@ -30,6 +31,7 @@ app = FastAPI(
 app.include_router(health_router, prefix="/api")
 app.include_router(documents_router, prefix="/api")
 app.include_router(questions_router, prefix="/api")
+app.include_router(collections_router, prefix="/api")
 
 
 @app.get("/")

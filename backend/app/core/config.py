@@ -47,8 +47,11 @@ class Settings(BaseSettings):
     hybrid_top_k: int = Field(default=24, gt=0)
     rerank_top_k: int = Field(default=6, gt=0)
     hybrid_vector_weight: float = Field(default=0.5, ge=0, le=1)
+    context_token_limit: int = Field(default=6000, gt=0)
+    conversation_history_messages: int = Field(default=8, gt=0, le=40)
     reranker_model: str = "BAAI/bge-reranker-v2-m3"
-    prompt_version: str = "v1"
+    prompt_version: str = "v2"
+    query_rewrite_prompt_version: str = "v1"
     ragas_enabled: bool = False
 
     @model_validator(mode="after")

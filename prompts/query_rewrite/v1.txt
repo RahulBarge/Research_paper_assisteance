@@ -1,0 +1,7 @@
+Rewrite the current user question as a standalone research question using only the conversation history to resolve references such as "it", "they", "that result", or "the second paper". Do not answer it. Preserve the original meaning and technical terms. Return only the rewritten question.
+
+HISTORY:
+{history}
+
+CURRENT QUESTION:
+{question}
