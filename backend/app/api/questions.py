@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.config import get_settings
+from app.core.cache import RedisCacheService, cache_key
 from app.generation.gemini import GenerationError
 from app.models.conversation import Citation, Conversation, Message
 from app.models.document import DocumentCollection
@@ -40,14 +41,37 @@ def ask_question(request: QuestionRequest, session: Session = Depends(get_db)) -
             ).all()
             history = [{"role": item.role.value.lower(), "content": item.content} for item in reversed(messages)]
         filters = RetrievalFilters(document_id=request.document_id, collection_id=collection_id)
-        response = service.ask(
-            request.question.strip(),
-            filters=filters,
-            top_k=request.top_k,
-            session=session,
-            history=history,
-            language=request.language,
+        settings = get_settings()
+        cache = RedisCacheService()
+        answer_key = cache_key(
+            "answer",
+            {
+                "question": request.question.strip(),
+                "history": history,
+                "document_id": request.document_id,
+                "collection_id": collection_id,
+                "top_k": request.top_k,
+                "language": request.language,
+                "embedding_model": settings.gemini_embedding_model,
+                "generation_model": settings.gemini_generation_model,
+                "reranker_model": settings.reranker_model,
+                "prompt_version": settings.prompt_version,
+            },
         )
+        cached = cache.get_json(answer_key) if settings.answer_cache_enabled else None
+        if isinstance(cached, dict):
+            response = AnswerResponse.model_validate(cached)
+        else:
+            response = service.ask(
+                request.question.strip(),
+                filters=filters,
+                top_k=request.top_k,
+                session=session,
+                history=history,
+                language=request.language,
+            )
+            if settings.answer_cache_enabled:
+                cache.set_json(answer_key, response.model_dump(mode="json"), settings.cache_ttl_seconds)
         if conversation is None:
             conversation = Conversation(
                 collection_id=collection_id,

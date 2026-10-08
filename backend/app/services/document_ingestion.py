@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.chunking import Chunk, chunk_document
+from app.core.cache import RedisCacheService
 from app.core.config import get_settings
 from app.ingestion.parsers import ParsedDocument
 from app.models.document import Document, DocumentChunk, ProcessingJob
@@ -123,6 +124,7 @@ def index_document(session: Session, document_id: UUID, *, embeddings=None, stor
         document.status = ProcessingStatus.EMBEDDING
         job.status = JobStatus.RUNNING
         job.stage = "embedding"
+        RedisCacheService().set_temporary_state(str(job.id), {"document_id": str(document_id), "stage": "embedding"})
         session.commit()
 
         vectors = embeddings.embed_documents([chunk.text for chunk in chunks], title=document.title or document.filename)
@@ -143,6 +145,7 @@ def index_document(session: Session, document_id: UUID, *, embeddings=None, stor
         ]
         document.status = ProcessingStatus.INDEXING
         job.stage = "indexing"
+        RedisCacheService().set_temporary_state(str(job.id), {"document_id": str(document_id), "stage": "indexing"})
         session.commit()
         store.upsert_chunks(index_chunks, vectors)
 
@@ -153,6 +156,8 @@ def index_document(session: Session, document_id: UUID, *, embeddings=None, stor
         job.error_message = None
         job.finished_at = datetime.now(UTC)
         session.commit()
+        RedisCacheService().set_temporary_state(str(job.id), {"document_id": str(document_id), "stage": "ready"})
+        RedisCacheService().invalidate_answers()
     except Exception as exc:
         session.rollback()
         document = session.get(Document, document_id)
@@ -168,4 +173,7 @@ def index_document(session: Session, document_id: UUID, *, embeddings=None, stor
             job.error_message = "Embedding or vector indexing failed"
             job.finished_at = datetime.now(UTC)
         session.commit()
+        if job is not None:
+            RedisCacheService().set_temporary_state(str(job.id), {"document_id": str(document_id), "stage": "failed"})
+        RedisCacheService().invalidate_answers()
         raise DocumentIndexingError("Document could not be indexed") from exc

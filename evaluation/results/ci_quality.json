@@ -1,0 +1,12 @@
+{
+  "dataset_version": "1.0",
+  "pipeline": "bm25_offline_baseline",
+  "threshold": 0.8,
+  "passed": true,
+  "metrics": {
+    "recall_at_k": 1.0,
+    "hit_at_k": 1.0,
+    "mean_reciprocal_rank": 0.8442176870748299,
+    "query_count": 49
+  }
+}

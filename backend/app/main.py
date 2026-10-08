@@ -12,6 +12,7 @@ from app.api.collections import router as collections_router
 from app.core.clients import close_service_clients
 from app.core.config import get_settings
 from app.core.database import dispose_database
+from app.core.rate_limit import RateLimitMiddleware
 
 settings = get_settings()
 
@@ -32,6 +33,7 @@ app.include_router(health_router, prefix="/api")
 app.include_router(documents_router, prefix="/api")
 app.include_router(questions_router, prefix="/api")
 app.include_router(collections_router, prefix="/api")
+app.add_middleware(RateLimitMiddleware)
 
 
 @app.get("/")

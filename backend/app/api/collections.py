@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.cache import RedisCacheService
 from app.models.document import Document, DocumentCollection
 from app.retrieval.qdrant import QdrantVectorStore
 from app.schemas.collections import (
@@ -107,3 +108,4 @@ def delete_collection(collection_id: UUID, session: Session = Depends(get_db)) -
         raise HTTPException(status_code=503, detail="Collection vectors could not be removed; try again") from exc
     session.delete(collection)
     session.commit()
+    RedisCacheService().invalidate_answers()

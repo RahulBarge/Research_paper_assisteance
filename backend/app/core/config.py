@@ -49,6 +49,14 @@ class Settings(BaseSettings):
     hybrid_vector_weight: float = Field(default=0.5, ge=0, le=1)
     context_token_limit: int = Field(default=6000, gt=0)
     conversation_history_messages: int = Field(default=8, gt=0, le=40)
+    cache_ttl_seconds: int = Field(default=900, gt=0)
+    answer_cache_enabled: bool = True
+    rate_limit_enabled: bool = True
+    rate_limit_requests: int = Field(default=120, gt=0)
+    rate_limit_window_seconds: int = Field(default=60, gt=0)
+    evaluation_recall_threshold: float = Field(default=0.8, ge=0, le=1)
+    ragas_faithfulness_threshold: float = Field(default=0.75, ge=0, le=1)
+    ragas_answer_relevance_threshold: float = Field(default=0.7, ge=0, le=1)
     reranker_model: str = "BAAI/bge-reranker-v2-m3"
     prompt_version: str = "v2"
     query_rewrite_prompt_version: str = "v1"

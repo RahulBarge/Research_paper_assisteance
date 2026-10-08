@@ -8,6 +8,7 @@ from google import genai
 from google.genai import types
 
 from app.core.clients import get_gemini_client
+from app.core.cache import RedisCacheService, cache_key
 from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -22,7 +23,7 @@ class EmbeddingError(RuntimeError):
 
 
 class EmbeddingService:
-    def __init__(self, client: EmbeddingModelClient | None = None) -> None:
+    def __init__(self, client: EmbeddingModelClient | None = None, cache: RedisCacheService | None = None) -> None:
         self.settings = get_settings()
         if client is None:
             try:
@@ -30,13 +31,23 @@ class EmbeddingService:
             except RuntimeError as exc:
                 raise EmbeddingError("GEMINI_API_KEY is required for embeddings") from exc
         self.client = client
+        self.cache = cache or RedisCacheService()
 
     def embed_text(self, text: str, *, task_type: str = "RETRIEVAL_DOCUMENT", title: str | None = None) -> list[float]:
         vectors = self._request([text], task_type=task_type, title=title)
         return vectors[0]
 
     def embed_query(self, query: str) -> list[float]:
-        return self.embed_text(query, task_type="RETRIEVAL_QUERY")
+        key = cache_key(
+            "query-embedding",
+            {"model": self.settings.gemini_embedding_model, "dimensions": self.settings.embedding_dimensions, "query": query},
+        )
+        cached = self.cache.get_json(key)
+        if isinstance(cached, list) and len(cached) == self.settings.embedding_dimensions:
+            return [float(value) for value in cached]
+        vector = self.embed_text(query, task_type="RETRIEVAL_QUERY")
+        self.cache.set_json(key, vector, self.settings.cache_ttl_seconds)
+        return vector
 
     def embed_documents(self, texts: list[str], *, title: str | None = None) -> list[list[float]]:
         if not texts:
