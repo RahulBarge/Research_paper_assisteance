@@ -16,13 +16,14 @@ from app.core.database import get_session_factory  # noqa: E402
 from app.chunking import Chunk  # noqa: E402
 from app.evaluation.metrics import metrics_dict, ranking_metrics  # noqa: E402
 from app.embeddings import EmbeddingService  # noqa: E402
-from app.models.document import Document, DocumentChunk  # noqa: E402
+from app.models.document import Document, DocumentChunk, DocumentCollection  # noqa: E402
 from app.models.enums import ProcessingStatus  # noqa: E402
 from app.reranking.cross_encoder import CrossEncoderReranker  # noqa: E402
 from app.retrieval.hybrid import HybridRetriever  # noqa: E402
 from app.retrieval.qdrant import QdrantVectorStore  # noqa: E402
 from app.retrieval.vector import VectorRetriever  # noqa: E402
 from app.retrieval.bm25 import BM25Retriever  # noqa: E402
+from app.retrieval.models import RetrievalFilters  # noqa: E402
 
 
 def main() -> None:
@@ -36,6 +37,10 @@ def main() -> None:
     store = QdrantVectorStore()
     try:
         embeddings = EmbeddingService()
+        collection_id = uuid5(NAMESPACE_URL, "researchgpt-eval-collection:" + dataset["version"])
+        collection = session.get(DocumentCollection, collection_id)
+        if collection is None:
+            session.add(DocumentCollection(id=collection_id, name=f"Evaluation fixture {dataset['version']}"))
         document_ids = {item["id"]: uuid5(NAMESPACE_URL, "researchgpt-eval:" + item["id"]) for item in dataset["documents"]}
         chunks = []
         persisted_chunks = []
@@ -44,10 +49,13 @@ def main() -> None:
             document = session.get(Document, doc_id)
             if document is None:
                 document = Document(
-                    id=doc_id, filename=f"{doc['document']}.txt", title=doc["document"], source_type="text",
+                    id=doc_id, collection_id=collection_id, filename=f"{doc['document']}.txt", title=doc["document"], source_type="text",
                     status=ProcessingStatus.READY, metadata_json={"evaluation_fixture": True},
                 )
                 session.add(document)
+            else:
+                document.collection_id = collection_id
+                document.status = ProcessingStatus.READY
             chunk_id = uuid5(NAMESPACE_URL, "researchgpt-eval-chunk:" + doc["id"])
             chunk = session.get(DocumentChunk, chunk_id)
             if chunk is None:
@@ -56,11 +64,14 @@ def main() -> None:
                     metadata_json={"evaluation_fixture": True},
                 )
                 session.add(chunk)
-            chunks.append((chunk_id, doc_id, doc["text"], {"document_name": doc["document"], "evaluation_fixture": True}))
+            else:
+                chunk.text = doc["text"]
+                chunk.metadata_json = {"document_name": doc["document"], "collection_id": str(collection_id), "evaluation_fixture": True}
+            chunks.append((chunk_id, doc_id, doc["text"], {"document_name": doc["document"], "collection_id": str(collection_id), "evaluation_fixture": True}))
             persisted_chunks.append(Chunk(
                 id=chunk_id, document_id=doc_id, chunk_index=0, text=doc["text"], page_number=None,
                 section=None, subsection=None, source_type="text",
-                metadata={"document_name": doc["document"], "evaluation_fixture": True}, token_count=len(doc["text"].split()),
+                metadata={"document_name": doc["document"], "collection_id": str(collection_id), "evaluation_fixture": True}, token_count=len(doc["text"].split()),
             ))
         session.commit()
         vectors = embeddings.embed_documents([item[2] for item in chunks])
@@ -69,13 +80,35 @@ def main() -> None:
         bm25 = BM25Retriever(session)
         hybrid = HybridRetriever(session, vector_retriever=vector, bm25_retriever=bm25)
         reranker = CrossEncoderReranker()
-        pipelines = {"vector": lambda q: vector.retrieve(q, top_k=6), "hybrid": lambda q: hybrid.retrieve(q, top_k=24),
-                     "hybrid_reranked": lambda q: reranker.rerank(q, hybrid.retrieve(q, top_k=24), top_k=6)}
-        output = {"dataset_version": dataset["version"], "pipelines": {}}
+        pipelines = {
+            "vector": lambda q, filters=None: vector.retrieve(q, filters=filters, top_k=6),
+            "hybrid": lambda q, filters=None: hybrid.retrieve(q, filters=filters, top_k=24),
+            "hybrid_reranked": lambda q, filters=None: reranker.rerank(q, hybrid.retrieve(q, filters=filters, top_k=24), top_k=6),
+        }
+        filters = RetrievalFilters(collection_id=collection_id)
+        output = {
+            "dataset_version": dataset["version"],
+            "configuration": {
+                "embedding_model": settings.gemini_embedding_model,
+                "chunk_size": settings.chunk_size,
+                "chunk_overlap": settings.chunk_overlap,
+                "vector_top_k": settings.vector_top_k,
+                "bm25_top_k": settings.bm25_top_k,
+                "bm25_k1": settings.bm25_k1,
+                "bm25_b": settings.bm25_b,
+                "hybrid_top_k": settings.hybrid_top_k,
+                "hybrid_vector_weight": settings.hybrid_vector_weight,
+                "reranker_model": settings.reranker_model,
+                "reranker_top_k": settings.rerank_top_k,
+                "prompt_version": settings.prompt_version,
+                "generation_model": settings.gemini_generation_model,
+            },
+            "pipelines": {},
+        }
         for name, retrieve in pipelines.items():
             rankings, relevant = [], []
             for sample in dataset["samples"]:
-                ranking = retrieve(sample["question"])
+                ranking = retrieve(sample["question"], filters=filters)
                 rankings.append([str(item.chunk_id) for item in ranking])
                 relevant.append({str(uuid5(NAMESPACE_URL, "researchgpt-eval-chunk:" + key)) for key in sample["relevant_chunk_ids"]})
             output["pipelines"][name] = metrics_dict(ranking_metrics(rankings, relevant, k=6))

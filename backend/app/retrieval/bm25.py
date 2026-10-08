@@ -1,6 +1,8 @@
 """BM25 lexical retrieval over persisted document chunks."""
 
 import re
+import logging
+from time import perf_counter
 
 from rank_bm25 import BM25Okapi
 from sqlalchemy import select
@@ -13,6 +15,7 @@ from app.retrieval.models import RetrievalFilters, RetrievedChunk
 from collections import Counter
 
 TOKEN_PATTERN = re.compile(r"[\w]+(?:[-_.][\w]+)*", re.UNICODE)
+logger = logging.getLogger(__name__)
 
 
 def tokenize(text: str) -> list[str]:
@@ -31,6 +34,7 @@ class BM25Retriever:
         filters: RetrievalFilters | None = None,
         top_k: int | None = None,
     ) -> list[RetrievedChunk]:
+        started = perf_counter()
         terms = tokenize(query)
         if not terms:
             return []
@@ -56,7 +60,7 @@ class BM25Retriever:
         corpus = [tokenize(chunk.text) for chunk, _ in rows]
         if not any(corpus):
             return []
-        scores = BM25Okapi(corpus).get_scores(terms)
+        scores = BM25Okapi(corpus, k1=settings.bm25_k1, b=settings.bm25_b).get_scores(terms)
         # BM25's IDF is exactly zero for every term in a one-document corpus.
         # Preserve useful filtered retrieval with a simple term-frequency score.
         if len(rows) == 1 or max((float(score) for score in scores), default=0.0) <= 0:
@@ -93,4 +97,5 @@ class BM25Retriever:
             )
             if len(results) >= limit:
                 break
+        logger.info("BM25 retrieval completed", extra={"stage": "bm25", "latency_ms": round((perf_counter() - started) * 1000, 2)})
         return results

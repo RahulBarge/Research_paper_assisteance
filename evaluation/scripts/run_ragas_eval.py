@@ -23,6 +23,8 @@ def main() -> None:
     thresholds = {
         "faithfulness": settings.ragas_faithfulness_threshold,
         "answer_relevancy": settings.ragas_answer_relevance_threshold,
+        "context_relevance": settings.ragas_context_relevance_threshold,
+        "context_recall": settings.ragas_context_recall_threshold,
     }
     result = {
         "metrics": result,

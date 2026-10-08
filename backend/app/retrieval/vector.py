@@ -3,6 +3,10 @@
 from app.embeddings import EmbeddingService
 from app.retrieval.models import RetrievalFilters, RetrievedChunk
 from app.retrieval.qdrant import QdrantVectorStore
+import logging
+from time import perf_counter
+
+logger = logging.getLogger(__name__)
 
 
 class VectorRetriever:
@@ -19,5 +23,8 @@ class VectorRetriever:
     ) -> list[RetrievedChunk]:
         if not query.strip():
             return []
+        started = perf_counter()
         query_vector = self.embeddings.embed_query(query)
-        return self.store.search(query_vector, filters=filters, top_k=top_k)
+        results = self.store.search(query_vector, filters=filters, top_k=top_k)
+        logger.info("vector retrieval completed", extra={"stage": "vector", "latency_ms": round((perf_counter() - started) * 1000, 2)})
+        return results

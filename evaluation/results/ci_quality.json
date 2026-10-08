@@ -2,6 +2,11 @@
   "dataset_version": "1.0",
   "pipeline": "bm25_offline_baseline",
   "threshold": 0.8,
+  "bm25": {
+    "k1": 1.5,
+    "b": 0.75,
+    "top_k": 6
+  },
   "passed": true,
   "metrics": {
     "recall_at_k": 1.0,

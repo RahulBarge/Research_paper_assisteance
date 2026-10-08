@@ -28,11 +28,11 @@ def _load_ragas_api():
     from ragas import EvaluationDataset, SingleTurnSample, evaluate
     from ragas.embeddings import GoogleEmbeddings
     from ragas.llms import LangchainLLMWrapper
-    from ragas.metrics.collections import AnswerRelevancy, ContextRecall, Faithfulness
+    from ragas.metrics.collections import AnswerRelevancy, ContextRecall, ContextRelevance, Faithfulness
     from langchain_google_genai import ChatGoogleGenerativeAI
     from google import genai
 
-    return EvaluationDataset, SingleTurnSample, evaluate, GoogleEmbeddings, LangchainLLMWrapper, AnswerRelevancy, ContextRecall, Faithfulness, ChatGoogleGenerativeAI, genai
+    return EvaluationDataset, SingleTurnSample, evaluate, GoogleEmbeddings, LangchainLLMWrapper, AnswerRelevancy, ContextRecall, ContextRelevance, Faithfulness, ChatGoogleGenerativeAI, genai
 
 
 def evaluate_with_ragas(samples: list[dict[str, Any]]) -> dict[str, float]:
@@ -48,6 +48,7 @@ def evaluate_with_ragas(samples: list[dict[str, Any]]) -> dict[str, float]:
             LangchainLLMWrapper,
             AnswerRelevancy,
             ContextRecall,
+            ContextRelevance,
             Faithfulness,
             ChatGoogleGenerativeAI,
             genai,
@@ -75,10 +76,11 @@ def evaluate_with_ragas(samples: list[dict[str, Any]]) -> dict[str, float]:
                 Faithfulness(llm=llm),
                 AnswerRelevancy(llm=llm, embeddings=embeddings),
                 ContextRecall(llm=llm),
+                ContextRelevance(llm=llm),
             ],
         )
         frame = result.to_pandas()
-        return {str(column): float(frame[column].mean()) for column in frame.columns if column in {"faithfulness", "answer_relevancy", "context_recall"}}
+        return {str(column): float(frame[column].mean()) for column in frame.columns if column in {"faithfulness", "answer_relevancy", "context_recall", "context_relevance"}}
     except RagasEvaluationError:
         raise
     except Exception as exc:

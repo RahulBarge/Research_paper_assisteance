@@ -65,6 +65,8 @@ class QdrantVectorStore:
         self.client.upsert(collection_name=self.collection_name, points=points, wait=True)
 
     def delete_document(self, document_id: UUID) -> None:
+        if not self.client.collection_exists(self.collection_name):
+            return
         self.client.delete(
             collection_name=self.collection_name,
             points_selector=models.FilterSelector(

@@ -20,6 +20,11 @@ class FakeRedis:
         self.ttls[key] = ttl
         return True
 
+    def set(self, key, value, ex):
+        self.data[key] = value
+        self.ttls[key] = ex
+        return True
+
     def delete(self, *keys):
         removed = 0
         for key in keys:
@@ -79,3 +84,7 @@ def test_rate_limit_counts_and_cache_degrades_open_on_redis_error(monkeypatch: p
     monkeypatch.setattr(cache_module, "get_redis_client", unavailable)
     assert service.get_json("key") is None
     assert service.allow_request("127.0.0.2", limit=1, window_seconds=10)
+    from app.core import config
+
+    monkeypatch.setattr(config, "get_settings", lambda: config.Settings(app_env="production"))
+    assert not service.allow_request("127.0.0.3", limit=1, window_seconds=10)

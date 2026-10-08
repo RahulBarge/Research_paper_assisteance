@@ -1,6 +1,10 @@
 """Typed LangGraph state machine for evidence-grounded question answering."""
 
 from typing import TypedDict
+import logging
+import re
+from time import perf_counter
+from uuid import uuid4
 
 from langgraph.graph import END, START, StateGraph
 
@@ -14,6 +18,8 @@ from app.retrieval.models import RetrievalFilters, RetrievedChunk
 from app.retrieval.vector import VectorRetriever
 from app.reranking.cross_encoder import CrossEncoderReranker
 from app.orchestration.query_analysis import QueryAnalysisService
+
+logger = logging.getLogger(__name__)
 
 
 class RAGState(TypedDict, total=False):
@@ -33,6 +39,8 @@ class RAGState(TypedDict, total=False):
     generation_seconds: float | None
     removed_claim_count: int
     quality_status: str
+    event_callback: object
+    query_id: str
 
 
 class RAGWorkflow:
@@ -95,6 +103,8 @@ class RAGWorkflow:
         }
 
     def _retrieve(self, state: RAGState) -> dict[str, object]:
+        self._emit(state, "stage", "searching")
+        started = perf_counter()
         settings = get_settings()
         retriever = self.retriever
         if retriever is None:
@@ -107,11 +117,15 @@ class RAGWorkflow:
             filters=state.get("filters"),
             top_k=settings.hybrid_top_k,
         )
+        logger.info("retrieval completed", extra={"query_id": state.get("query_id", "-"), "stage": "hybrid", "latency_ms": round((perf_counter() - started) * 1000, 2)})
         return {"candidates": candidates}
 
     def _rerank(self, state: RAGState) -> dict[str, object]:
+        self._emit(state, "stage", "reranking")
+        started = perf_counter()
         limit = state.get("top_k") or get_settings().rerank_top_k
         candidates = self.reranker.rerank(state["question"], state.get("candidates", []), top_k=limit)
+        logger.info("reranking completed", extra={"query_id": state.get("query_id", "-"), "stage": "rerank", "latency_ms": round((perf_counter() - started) * 1000, 2)})
         return {"candidates": candidates}
 
     def _build_context(self, state: RAGState) -> dict[str, object]:
@@ -120,13 +134,40 @@ class RAGWorkflow:
 
     def _generate(self, state: RAGState) -> dict[str, object]:
         generation = self.generation or GenerationService()
-        answer, latency = generation.generate(
-            state["question"],
-            state.get("context", ""),
-            language=state.get("language"),
-            history=state.get("history", []),
-        )
+        self._emit(state, "stage", "generating")
+        callback = state.get("event_callback")
+        if callable(callback) and hasattr(generation, "generate_stream"):
+            source_buffer = ""
+
+            def verified_chunk(chunk: str) -> None:
+                nonlocal source_buffer
+                source_buffer += chunk
+                while match := re.search(r"[^.!?]+[.!?]+\s*", source_buffer):
+                    sentence = match.group(0)
+                    source_buffer = source_buffer[match.end():]
+                    verified = self.citation_verifier.verify(sentence, state.get("sources", []))
+                    if verified.answer != INSUFFICIENT_EVIDENCE:
+                        callback("token", verified.answer + " ")
+
+            answer, latency = generation.generate_stream(
+                state["question"], state.get("context", ""), on_chunk=verified_chunk,
+                language=state.get("language"), history=state.get("history", []),
+            )
+            if source_buffer.strip():
+                verified = self.citation_verifier.verify(source_buffer, state.get("sources", []))
+                if verified.answer != INSUFFICIENT_EVIDENCE:
+                    callback("token", verified.answer + " ")
+        else:
+            answer, latency = generation.generate(
+                state["question"], state.get("context", ""), language=state.get("language"), history=state.get("history", []),
+            )
         return {"answer": answer, "generation_seconds": latency}
+
+    @staticmethod
+    def _emit(state: RAGState, event: str, value: str) -> None:
+        callback = state.get("event_callback")
+        if callable(callback):
+            callback(event, value)
 
     def _verify(self, state: RAGState) -> dict[str, object]:
         verification = self.citation_verifier.verify(state.get("answer", ""), state.get("sources", []))
@@ -153,4 +194,5 @@ class RAGWorkflow:
         }
 
     def invoke(self, state: RAGState) -> RAGState:
+        state.setdefault("query_id", str(uuid4()))
         return self.graph.invoke(state)

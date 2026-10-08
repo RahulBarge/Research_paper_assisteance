@@ -18,7 +18,8 @@ def run_gate(dataset_path: Path, result_path: Path, threshold: float) -> dict:
     documents = dataset["documents"]
     samples = dataset["samples"]
     tokenize = lambda text: [token.casefold() for token in TOKEN_PATTERN.findall(text)]
-    index = BM25Okapi([tokenize(doc["text"]) for doc in documents])
+    settings = get_settings()
+    index = BM25Okapi([tokenize(doc["text"]) for doc in documents], k1=settings.bm25_k1, b=settings.bm25_b)
     rankings = []
     relevant = []
     for sample in samples:
@@ -31,6 +32,7 @@ def run_gate(dataset_path: Path, result_path: Path, threshold: float) -> dict:
         "dataset_version": dataset["version"],
         "pipeline": "bm25_offline_baseline",
         "threshold": threshold,
+        "bm25": {"k1": settings.bm25_k1, "b": settings.bm25_b, "top_k": 6},
         "passed": metrics["recall_at_k"] >= threshold,
         "metrics": metrics,
     }

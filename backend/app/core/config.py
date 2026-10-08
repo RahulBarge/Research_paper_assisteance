@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     app_env: str = "development"
     log_level: str = "INFO"
+    cors_allowed_origins: list[str] = ["http://localhost:3000"]
 
     gemini_api_key: SecretStr | None = None
     gemini_generation_model: str = "gemini-3.8-flash"
@@ -44,6 +45,8 @@ class Settings(BaseSettings):
     chunk_overlap: int = Field(default=100, ge=0)
     vector_top_k: int = Field(default=24, gt=0)
     bm25_top_k: int = Field(default=24, gt=0)
+    bm25_k1: float = Field(default=1.5, gt=0)
+    bm25_b: float = Field(default=0.75, ge=0, le=1)
     hybrid_top_k: int = Field(default=24, gt=0)
     rerank_top_k: int = Field(default=6, gt=0)
     hybrid_vector_weight: float = Field(default=0.5, ge=0, le=1)
@@ -57,6 +60,8 @@ class Settings(BaseSettings):
     evaluation_recall_threshold: float = Field(default=0.8, ge=0, le=1)
     ragas_faithfulness_threshold: float = Field(default=0.75, ge=0, le=1)
     ragas_answer_relevance_threshold: float = Field(default=0.7, ge=0, le=1)
+    ragas_context_relevance_threshold: float = Field(default=0.7, ge=0, le=1)
+    ragas_context_recall_threshold: float = Field(default=0.7, ge=0, le=1)
     reranker_model: str = "BAAI/bge-reranker-v2-m3"
     prompt_version: str = "v2"
     query_rewrite_prompt_version: str = "v1"

@@ -4,6 +4,8 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from uuid import UUID, uuid4
 from pathlib import PurePath
+import logging
+from time import perf_counter
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -15,6 +17,8 @@ from app.ingestion.parsers import ParsedDocument
 from app.models.document import Document, DocumentChunk, ProcessingJob
 from app.models.enums import JobStatus, ProcessingStatus
 from app.schemas.documents import DocumentIngestResponse
+
+logger = logging.getLogger(__name__)
 
 
 def persist_parsed_document(
@@ -104,6 +108,7 @@ class DocumentIndexingError(RuntimeError):
 
 def index_document(session: Session, document_id: UUID, *, embeddings=None, store=None) -> None:
     """Embed persisted chunks, index them in Qdrant, and advance processing state."""
+    started = perf_counter()
     document = session.get(Document, document_id)
     chunks = list(
         session.scalars(
@@ -127,7 +132,9 @@ def index_document(session: Session, document_id: UUID, *, embeddings=None, stor
         RedisCacheService().set_temporary_state(str(job.id), {"document_id": str(document_id), "stage": "embedding"})
         session.commit()
 
+        stage_started = perf_counter()
         vectors = embeddings.embed_documents([chunk.text for chunk in chunks], title=document.title or document.filename)
+        logger.info("document embedding completed", extra={"document_id": str(document_id), "stage": "embedding", "latency_ms": round((perf_counter() - stage_started) * 1000, 2)})
         index_chunks = [
             Chunk(
                 id=chunk.id,
@@ -147,7 +154,9 @@ def index_document(session: Session, document_id: UUID, *, embeddings=None, stor
         job.stage = "indexing"
         RedisCacheService().set_temporary_state(str(job.id), {"document_id": str(document_id), "stage": "indexing"})
         session.commit()
+        stage_started = perf_counter()
         store.upsert_chunks(index_chunks, vectors)
+        logger.info("document indexing completed", extra={"document_id": str(document_id), "stage": "qdrant_index", "latency_ms": round((perf_counter() - stage_started) * 1000, 2)})
 
         document.status = ProcessingStatus.READY
         document.error_message = None
@@ -158,6 +167,7 @@ def index_document(session: Session, document_id: UUID, *, embeddings=None, stor
         session.commit()
         RedisCacheService().set_temporary_state(str(job.id), {"document_id": str(document_id), "stage": "ready"})
         RedisCacheService().invalidate_answers()
+        logger.info("document processing completed", extra={"document_id": str(document_id), "stage": "complete", "latency_ms": round((perf_counter() - started) * 1000, 2)})
     except Exception as exc:
         session.rollback()
         document = session.get(Document, document_id)

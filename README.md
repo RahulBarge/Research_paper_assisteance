@@ -1,119 +1,111 @@
 # ResearchGPT
 
-ResearchGPT is a research workspace foundation for asking evidence-based questions across papers and other sources. This repository is being built in small verified phases. Phase 0 established the application skeleton; Phase 1 adds persistent metadata models, repositories, migrations, and dependency readiness checks. Document ingestion and RAG are not implemented yet.
+ResearchGPT is an evidence-first research workspace. It ingests papers and public web pages, retrieves relevant passages with lexical and semantic search, reranks evidence, and returns answers with citations that are checked against the retrieved text.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  Browser[Next.js + React + TypeScript + Tailwind] --> API[FastAPI]
-  API -. configuration prepared .-> Postgres[(PostgreSQL)]
-  API -. configuration prepared .-> Redis[(Redis)]
-  API -. configuration prepared .-> Qdrant[(Qdrant)]
-  API -. future model integration .-> Gemini[Gemini API]
+  User[Researcher] --> UI[Next.js workspace]
+  UI --> API[FastAPI]
+  API --> Ingest[Parse / clean / chunk]
+  Ingest --> PG[(PostgreSQL metadata)]
+  Ingest --> GeminiE[Gemini embeddings]
+  GeminiE --> Qdrant[(Qdrant vectors)]
+  API --> Redis[(Redis cache / rate limits / job state)]
+  API --> Retrieve[BM25 + vector hybrid search]
+  Retrieve --> Rank[Cross-encoder reranking]
+  Rank --> Context[Bounded source context]
+  Context --> Graph[LangGraph]
+  Graph --> GeminiG[Gemini generation]
+  GeminiG --> Verify[Citation verification]
+  Verify --> UI
 ```
 
-The backend keeps HTTP routes, shared configuration, database access, models, and repositories in separate modules. PostgreSQL is the persistent metadata store, Redis is reserved for cache and temporary state, and Qdrant is reserved for vectors. The metadata schema is managed by Alembic migrations.
+| Area | Technology | Purpose |
+|---|---|---|
+| API and persistence | FastAPI, Pydantic, SQLAlchemy, Alembic, PostgreSQL | Typed REST endpoints and durable document/conversation metadata |
+| Retrieval | Qdrant, BM25, sentence-transformers | Dense, lexical, hybrid search and configurable reranking |
+| Generation | Gemini, LangGraph | Selective query rewriting, grounded answer generation, citation and evidence checks |
+| Cache/state | Redis | Query embeddings, answers, temporary processing state, and rate limits |
+| Frontend | Next.js, React, TypeScript, Tailwind CSS | Document library, PDF/text reader, source-linked chat, collections, conversation history, and SSE updates |
+| Quality | pytest, Ragas, GitHub Actions | Unit/API checks, a 50-question retrieval fixture, Ragas scoring, and quality thresholds |
 
-```mermaid
-flowchart LR
-  Upload[PDF / Markdown / TXT / web page] --> Parse[Parse and clean]
-  Parse --> Chunk[Structure-aware chunks]
-  Chunk --> Store[(PostgreSQL metadata)]
-  Chunk --> Embed[Gemini embeddings]
-  Embed --> Qdrant[(Qdrant vector index)]
-  Question --> BM25[BM25]
-  Question --> Vector[Vector retrieval]
-  BM25 --> Fuse[Normalized hybrid fusion]
-  Vector --> Fuse
-  Fuse --> Rerank[Cross-encoder reranking]
-  Rerank --> Context[Deduplicated, bounded context]
-  Context --> Graph[LangGraph workflow]
-  Graph --> Generate[Grounded Gemini answer]
-  Generate --> Verify[Citation verification]
-```
+See [architecture notes](docs/architecture.md), [security and limitations](docs/security.md), and [operations](docs/operations.md).
 
 ## Requirements
 
-- Python 3.11 or later
-- Node.js 22 or later and pnpm
-- Docker Desktop with Docker Compose, for the containerized stack
+- Python 3.12+
+- Node.js 22+ and pnpm 11.25+
+- PostgreSQL 17, Redis 7, and Qdrant 1.19 for the full workflow
+- A Gemini API key for embeddings and answer generation
 
-## Local development
+## Local setup
 
-Create the environment file from the example, then install backend and frontend dependencies:
+From the repository root in PowerShell:
 
 ```powershell
 Copy-Item .env.example .env
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r backend\requirements.txt
-pnpm --dir frontend install
+python -m pip install -r backend\requirements.txt
+pnpm --dir frontend install --frozen-lockfile
 ```
 
-Start the API and frontend in separate terminals:
+Set `GEMINI_API_KEY` in `.env`, then start PostgreSQL, Redis, and Qdrant using Docker Compose (recommended) or your local service manager. Start the backend and frontend in separate terminals:
 
 ```powershell
-cd backend
-uvicorn app.main:app --reload
+alembic -c backend\alembic.ini upgrade head
+uvicorn app.main:app --app-dir backend --reload --port 8000
 ```
 
 ```powershell
 pnpm --dir frontend dev
 ```
 
-The API is available at `http://localhost:8000`; its health endpoint is `http://localhost:8000/api/health`. The frontend is available at `http://localhost:3000`.
-
-The document endpoints are `POST /api/documents/upload` (multipart `file`, optional `collection_id`) and `POST /api/documents/web` (`{"url":"https://…"}`). Supported uploads are PDF, Markdown, and UTF-8 text. Web ingestion accepts public HTTP(S) URLs only. Files are limited by `MAX_DOCUMENT_SIZE_BYTES` and stored under `UPLOAD_STORAGE_DIR`. OCR is not enabled; scanned PDFs return a clear extraction error. Uploads are parsed, chunked, embedded, and indexed before returning success; if Gemini or Qdrant is unavailable, the API retains the document and reports a retryable indexing failure.
-
-Ask questions with `POST /api/qa/ask`, for example:
-
-```json
-{"question":"What result did the paper report?","document_id":"<document UUID>","top_k":6}
-```
-
-Create collections with `POST /api/collections` (`name`, optional `description`), list them with `GET /api/collections`, and inspect or update one with `GET`/`PATCH /api/collections/{id}`. Collection-scoped questions use `collection_id`; the answer response includes a `conversation_id` that can be sent with later questions for bounded conversational memory. Assistant turns and verified citations are stored in PostgreSQL.
-
-Retrieval uses BM25 over PostgreSQL chunks plus Qdrant vector search. Scores are min-max normalized per retriever and fused using `HYBRID_VECTOR_WEIGHT` (default 0.5); the merged candidate pool defaults to 24 before cross-encoder reranking. Reranking falls back to hybrid order if its model cannot load. LangGraph runs query analysis, selective follow-up rewriting, retrieval, reranking, context construction, generation, citation verification, and an evidence quality check. Citation verification removes unsupported or invalidly cited sentences using a conservative lexical overlap check. Answer prompts are versioned under `prompts/answer/`; follow-up rewriting uses `prompts/query_rewrite/`.
-
-Apply database migrations from the repository root after starting PostgreSQL:
-
-```powershell
-alembic -c backend\alembic.ini upgrade head
-```
+The frontend is at [http://localhost:3000](http://localhost:3000), the API at [http://localhost:8000](http://localhost:8000), API docs at [http://localhost:8000/docs](http://localhost:8000/docs), liveness at `/api/health`, and dependency readiness at `/api/health/ready`.
 
 ## Docker Compose
 
-Copy `.env.example` to `.env`, then run:
+The checked-in Compose file is for local development. Copy `.env.example` first, put a Gemini key in `.env`, then run:
 
 ```powershell
 docker compose -f infrastructure\docker-compose.yml up --build
 ```
 
-Compose starts the frontend, backend, PostgreSQL, Redis, and Qdrant. Local database credentials are development defaults; replace them before using a shared environment. Apply Alembic migrations before using database-backed features. `/api/health` checks the API process; `/api/health/ready` checks PostgreSQL, Redis, and Qdrant and returns HTTP 503 if any dependency is unavailable.
+Compose starts the frontend, backend, PostgreSQL, Redis, and Qdrant; waits for PostgreSQL and Redis health and Qdrant startup; applies Alembic migrations before starting FastAPI; and persists database, Redis, Qdrant, and uploaded source data in named volumes. Local ports are bound to loopback. The example PostgreSQL password is for local use only.
+
+## Main workflow
+
+1. Create or select a collection and upload a PDF, Markdown, or UTF-8 text file. A public HTTP(S) web page can also be ingested through `POST /api/documents/web`.
+2. The backend parses, cleans, chunks, embeds, and indexes the source. The document list shows its status and passage count.
+3. Ask a question in the workspace. LangGraph classifies and selectively rewrites follow-up queries, retrieves from BM25 and Qdrant, fuses and reranks results, builds bounded context, and calls Gemini.
+4. Unsupported or uncited claims are removed. The UI streams verified sentences and shows source cards; selecting a PDF citation opens the corresponding page.
+5. Conversation turns and citation metadata are stored in PostgreSQL. Redis holds bounded cache and transient state.
+
+Useful endpoints include `POST /api/documents/upload`, `POST /api/documents/web`, `GET /api/documents`, `DELETE /api/documents/{id}`, collection CRUD under `/api/collections`, `POST /api/qa/ask`, `POST /api/qa/stream`, conversation history under `/api/conversations`, and persisted Ragas evaluations at `POST /api/evaluation/run`.
+
+## Tests and evaluation
+
+```powershell
+$env:PYTHONPATH = "backend"
+python -m pytest -q backend\tests
+pnpm --dir frontend lint
+pnpm --dir frontend build
+pnpm --dir frontend exec tsc --noEmit
+python evaluation\scripts\quality_gate.py
+```
+
+The deterministic synthetic golden set has 50 QA items and 15 evidence passages. The CI BM25 baseline gate requires Recall@6 to meet `EVALUATION_RECALL_THRESHOLD` (default 0.80). Run the actual vector/hybrid/reranker comparison with configured Gemini, PostgreSQL, and Qdrant using `python evaluation\scripts\run_retrieval_experiments.py`. For generated-answer Ragas metrics, provide a JSON array with `question`, `answer`, `contexts`, and `reference`, then run `python evaluation\scripts\run_ragas_eval.py answers.json`. Ragas live scoring requires Gemini credentials/network access; CI does not fabricate model scores.
 
 ## Configuration
 
-See `.env.example` for the supported settings. The backend validates values at startup and keeps the Gemini API key as a secret value. A Gemini key is optional until model-backed features are implemented.
+See `.env.example`. Important settings include Gemini models and key, database/Redis/Qdrant URLs, upload limit, chunk size and overlap, vector/BM25/hybrid top K, reranker model, context token cap, conversation history limit, CORS origins, Redis cache/rate-limit settings, and evaluation thresholds. The API key is kept in a `SecretStr` and is never returned in health responses or logs.
 
-## Checks
+## Known limitations
 
-Run the initial API tests with:
-
-```powershell
-pytest backend\tests
-```
-
-Build and lint the frontend with:
-
-```powershell
-pnpm --dir frontend lint
-pnpm --dir frontend build
-```
-
-## Current scope and limitations
-
-- Metadata persistence and service readiness are implemented; RAG, ingestion, and user-facing data APIs are future phases.
-- Health readiness checks verify connectivity only; they do not create collections, run migrations, or inspect data correctness.
-- Authentication, rate limits, upload handling, and deployment settings are future work.
-- The local Compose credentials are for development only.
+- The evaluation corpus is synthetic and validates retrieval regressions, not scientific answer quality. Live vector/reranker and Ragas measurements require configured services and Gemini credentials.
+- Scanned PDFs need OCR, which is not included.
+- Authentication, per-user authorization, managed object storage, and a production secret manager are not included. The current API is intended for a trusted local workspace; do not expose it publicly without an identity layer and deployment-specific controls.
+- Citation verification is a conservative lexical support check. It reduces unsupported statements but is not a substitute for expert review.
+- Docker was not required for local development; use the production checklist before deployment.

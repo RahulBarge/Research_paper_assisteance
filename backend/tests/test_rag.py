@@ -47,6 +47,26 @@ def test_generation_service_uses_versioned_grounded_prompt(monkeypatch: pytest.M
     assert client.request["model"] == "gemini-3.8-flash"
 
 
+def test_generation_service_streams_model_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.generation import gemini
+
+    settings = Settings(prompt_version="v1")
+    monkeypatch.setattr(gemini, "get_settings", lambda: settings)
+
+    class StreamClient:
+        def generate_content_stream(self, **_kwargs):
+            yield SimpleNamespace(text="First verified sentence. ")
+            yield SimpleNamespace(text="Second sentence.")
+
+    emitted = []
+    answer, latency = GenerationService(client=StreamClient()).generate_stream(
+        "Question?", "Evidence.", on_chunk=emitted.append
+    )
+    assert answer == "First verified sentence. Second sentence."
+    assert emitted == ["First verified sentence. ", "Second sentence."]
+    assert latency >= 0
+
+
 def test_rag_returns_uncertainty_without_calling_generation_when_no_evidence() -> None:
     class NeverGenerate:
         def generate(self, *_args, **_kwargs):
@@ -84,6 +104,25 @@ def test_rag_passes_evidence_and_preserves_source_metadata() -> None:
     assert response.sources[0].chunk_id == chunk_id
     assert response.sources[0].page == 6
     assert response.retrieval_count == 1
+
+
+def test_streaming_workflow_emits_only_verified_sentences() -> None:
+    document_id, chunk_id = uuid4(), uuid4()
+    chunk = RetrievedChunk(chunk_id, document_id, 0.9, "Accuracy was 91%.", page=2, metadata={"document_name": "paper.pdf"})
+    events = []
+
+    class StreamingGeneration:
+        def generate_stream(self, _question, _context, *, on_chunk, **_kwargs):
+            on_chunk("Accuracy was 91% [SOURCE 1]. Unsupported claim [SOURCE 9].")
+            return "Accuracy was 91% [SOURCE 1]. Unsupported claim [SOURCE 9].", 0.01
+
+    response = RAGService(retriever=FakeRetriever([chunk]), generation=StreamingGeneration()).ask(
+        "What is the accuracy?", event_callback=lambda *event: events.append(event)
+    )
+
+    tokens = [value for kind, value in events if kind == "token"]
+    assert tokens == ["Accuracy was 91% [SOURCE 1]. "]
+    assert response.answer == "Accuracy was 91% [SOURCE 1]."
 
 
 def test_hybrid_fusion_rewards_candidates_found_by_both_methods(monkeypatch: pytest.MonkeyPatch) -> None:

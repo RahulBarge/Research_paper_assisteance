@@ -29,7 +29,15 @@ def test_embedding_service_batches_documents_and_uses_retrieval_task_types(monke
     settings = Settings(embedding_dimensions=3, embedding_batch_size=2, gemini_embedding_model="gemini-embedding-2")
     monkeypatch.setattr(gemini, "get_settings", lambda: settings)
     client = FakeEmbeddingClient(3)
-    service = EmbeddingService(client=client)
+
+    class EmptyCache:
+        def get_json(self, _key):
+            return None
+
+        def set_json(self, *_args):
+            return True
+
+    service = EmbeddingService(client=client, cache=EmptyCache())
 
     vectors = service.embed_documents(["one", "two", "three"], title="Paper")
     query = service.embed_query("What is the result?")

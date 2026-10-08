@@ -19,7 +19,7 @@ python evaluation/scripts/run_retrieval_experiments.py
 
 It records Recall@6, Hit@6, and MRR for vector, hybrid, and hybrid plus cross-encoder pipelines in `results/retrieval_experiments.json`.
 
-Ragas evaluates generated answers and their retrieved contexts, and requires `GEMINI_API_KEY` plus outbound Gemini access. Provide a JSON array with `question`, `answer`, `contexts` (array of strings), and `reference` fields:
+Ragas evaluates faithfulness, answer relevancy, context relevance, and context recall, and requires `GEMINI_API_KEY` plus outbound Gemini access. Provide a JSON array with `question`, `answer`, `contexts` (array of strings), and `reference` fields:
 
 ```powershell
 python evaluation/scripts/run_ragas_eval.py answers.json

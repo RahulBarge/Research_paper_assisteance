@@ -68,9 +68,54 @@ class GenerationService:
             answer = (getattr(response, "text", None) or "").strip()
             if not answer:
                 raise GenerationError("Generation service returned an empty answer")
-            return answer, perf_counter() - started
+            latency = perf_counter() - started
+            logger.info("generation completed", extra={"stage": "gemini_generation", "latency_ms": round(latency * 1000, 2)})
+            return answer, latency
         except GenerationError:
             raise
         except Exception as exc:
             logger.warning("Gemini answer generation failed")
+            raise GenerationError("Answer generation is temporarily unavailable") from exc
+
+    def generate_stream(
+        self,
+        question: str,
+        context: str,
+        *,
+        on_chunk,
+        language: str | None = None,
+        history: list[dict[str, str]] | None = None,
+    ) -> tuple[str, float]:
+        """Stream Gemini text to an internal verifier before it reaches clients."""
+        path = _prompt_path(self.settings.prompt_version)
+        template = path.read_text(encoding="utf-8")
+        history_text = "\n".join(f"{item['role']}: {item['content']}" for item in (history or [])) or "No prior conversation."
+        request = template.format(question=question, context=context, language=language or "the user's language", history=history_text)
+        started = perf_counter()
+        try:
+            stream_method = getattr(self.client, "generate_content_stream", None)
+            if stream_method is None:
+                answer, _ = self.generate(question, context, language=language, history=history)
+                on_chunk(answer)
+                return answer, perf_counter() - started
+            pieces: list[str] = []
+            for item in stream_method(
+                model=self.settings.gemini_generation_model,
+                contents=request,
+                config=types.GenerateContentConfig(temperature=0.2),
+            ):
+                text = getattr(item, "text", None) or ""
+                if text:
+                    pieces.append(text)
+                    on_chunk(text)
+            answer = "".join(pieces).strip()
+            if not answer:
+                raise GenerationError("Generation service returned no streamed text")
+            latency = perf_counter() - started
+            logger.info("streamed generation completed", extra={"stage": "gemini_generation", "latency_ms": round(latency * 1000, 2)})
+            return answer, latency
+        except GenerationError:
+            raise
+        except Exception as exc:
+            logger.warning("Gemini streamed answer generation failed")
             raise GenerationError("Answer generation is temporarily unavailable") from exc

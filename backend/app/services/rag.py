@@ -23,6 +23,7 @@ class RAGService:
         session=None,
         history: list[dict[str, str]] | None = None,
         language: str | None = None,
+        event_callback=None,
     ) -> AnswerResponse:
         settings = get_settings()
         workflow = RAGWorkflow(
@@ -38,6 +39,7 @@ class RAGService:
                 "session": session,
                 "history": history or [],
                 "language": language,
+                "event_callback": event_callback,
             }
         )
         return AnswerResponse(

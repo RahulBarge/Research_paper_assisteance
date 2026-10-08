@@ -20,6 +20,7 @@ class RedisCacheService:
     def get_json(self, key: str) -> Any | None:
         try:
             value = get_redis_client().get(key)
+            logger.info("cache lookup", extra={"cache_result": "hit" if value else "miss"})
             return json.loads(value) if value else None
         except Exception:
             logger.warning("Redis cache read failed")
@@ -28,7 +29,7 @@ class RedisCacheService:
     def set_json(self, key: str, value: Any, ttl_seconds: int) -> bool:
         try:
             encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
-            return bool(get_redis_client().setex(key, ttl_seconds, encoded))
+            return bool(get_redis_client().set(key, encoded, ex=ttl_seconds))
         except Exception:
             logger.warning("Redis cache write failed")
             return False
@@ -66,4 +67,6 @@ class RedisCacheService:
             return count <= limit
         except Exception:
             logger.warning("Redis rate limit unavailable; allowing request")
-            return True
+            from app.core.config import get_settings
+
+            return get_settings().app_env.lower() != "production"
