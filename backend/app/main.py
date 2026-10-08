@@ -1,16 +1,29 @@
 """FastAPI application entry point."""
 
+from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
+
 from fastapi import FastAPI
 
 from app.api.health import router as health_router
+from app.core.clients import close_service_clients
 from app.core.config import get_settings
+from app.core.database import dispose_database
 
 settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    yield
+    close_service_clients()
+    dispose_database()
 
 app = FastAPI(
     title="ResearchGPT API",
     description="API foundation for the ResearchGPT research assistant.",
     version="0.1.0",
+    lifespan=lifespan,
 )
 app.include_router(health_router, prefix="/api")
 

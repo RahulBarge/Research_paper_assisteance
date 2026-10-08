@@ -1,6 +1,6 @@
 # ResearchGPT
 
-ResearchGPT is a research workspace foundation for asking evidence-based questions across papers and other sources. This repository is being built in small verified phases; the current Phase 0 provides the application skeleton and local service configuration. Document ingestion, database models, and RAG are not implemented yet.
+ResearchGPT is a research workspace foundation for asking evidence-based questions across papers and other sources. This repository is being built in small verified phases. Phase 0 established the application skeleton; Phase 1 adds persistent metadata models, repositories, migrations, and dependency readiness checks. Document ingestion and RAG are not implemented yet.
 
 ## Architecture
 
@@ -13,7 +13,7 @@ flowchart LR
   API -. future model integration .-> Gemini[Gemini API]
 ```
 
-The backend keeps HTTP routes, shared configuration, and application entry points in separate modules. PostgreSQL is intended for persistent metadata, Redis for cache and temporary state, and Qdrant for vectors. Phase 0 defines their local service settings; database connections and models are planned for Phase 1.
+The backend keeps HTTP routes, shared configuration, database access, models, and repositories in separate modules. PostgreSQL is the persistent metadata store, Redis is reserved for cache and temporary state, and Qdrant is reserved for vectors. The metadata schema is managed by Alembic migrations.
 
 ## Requirements
 
@@ -46,6 +46,12 @@ pnpm --dir frontend dev
 
 The API is available at `http://localhost:8000`; its health endpoint is `http://localhost:8000/api/health`. The frontend is available at `http://localhost:3000`.
 
+Apply database migrations from the repository root after starting PostgreSQL:
+
+```powershell
+alembic -c backend\alembic.ini upgrade head
+```
+
 ## Docker Compose
 
 Copy `.env.example` to `.env`, then run:
@@ -54,7 +60,7 @@ Copy `.env.example` to `.env`, then run:
 docker compose -f infrastructure\docker-compose.yml up --build
 ```
 
-Compose starts the frontend, backend, PostgreSQL, Redis, and Qdrant. Local database credentials are development defaults; replace them before using a shared environment. The API's Phase 0 health route checks the API process only. Dependency readiness checks are part of Phase 1.
+Compose starts the frontend, backend, PostgreSQL, Redis, and Qdrant. Local database credentials are development defaults; replace them before using a shared environment. Apply Alembic migrations before using database-backed features. `/api/health` checks the API process; `/api/health/ready` checks PostgreSQL, Redis, and Qdrant and returns HTTP 503 if any dependency is unavailable.
 
 ## Configuration
 
@@ -77,7 +83,7 @@ pnpm --dir frontend build
 
 ## Current scope and limitations
 
-- Phase 0 only: skeleton, configuration, service definitions, health route, and welcome page.
-- PostgreSQL, Redis, and Qdrant are described in configuration and Compose; application connections are not wired yet.
+- Metadata persistence and service readiness are implemented; RAG, ingestion, and user-facing data APIs are future phases.
+- Health readiness checks verify connectivity only; they do not create collections, run migrations, or inspect data correctness.
 - Authentication, rate limits, upload handling, and deployment settings are future work.
 - The local Compose credentials are for development only.

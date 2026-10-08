@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://researchgpt:researchgpt@localhost:5432/researchgpt"
     redis_url: str = "redis://localhost:6379/0"
     qdrant_url: str = "http://localhost:6333"
+    database_pool_size: int = Field(default=5, gt=0)
+    database_max_overflow: int = Field(default=10, ge=0)
+    database_connect_timeout_seconds: int = Field(default=3, gt=0)
+    redis_timeout_seconds: float = Field(default=2.0, gt=0)
+    qdrant_timeout_seconds: float = Field(default=2.0, gt=0)
 
     chunk_size: int = Field(default=700, gt=0)
     chunk_overlap: int = Field(default=100, ge=0)
