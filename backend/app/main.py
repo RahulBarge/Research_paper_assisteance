@@ -6,6 +6,8 @@ from collections.abc import AsyncIterator
 from fastapi import FastAPI
 
 from app.api.health import router as health_router
+from app.api.documents import router as documents_router
+from app.api.questions import router as questions_router
 from app.core.clients import close_service_clients
 from app.core.config import get_settings
 from app.core.database import dispose_database
@@ -26,6 +28,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(health_router, prefix="/api")
+app.include_router(documents_router, prefix="/api")
+app.include_router(questions_router, prefix="/api")
 
 
 @app.get("/")

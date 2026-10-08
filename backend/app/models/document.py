@@ -33,8 +33,11 @@ class Document(TimestampMixin, Base):
     )
     user_id: Mapped[UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), index=True)
     filename: Mapped[str] = mapped_column(String(512), nullable=False)
+    title: Mapped[str | None] = mapped_column(String(1024))
     source_type: Mapped[str] = mapped_column(String(32), nullable=False)
     source_uri: Mapped[str | None] = mapped_column(Text)
+    storage_uri: Mapped[str | None] = mapped_column(Text)
+    metadata_json: Mapped[dict[str, object]] = mapped_column("metadata", JSON, default=dict, nullable=False)
     content_hash: Mapped[str | None] = mapped_column(String(128), index=True)
     size_bytes: Mapped[int | None]
     status: Mapped[ProcessingStatus] = mapped_column(

@@ -1,0 +1,9 @@
+Answer the user's question using only the evidence below.
+
+If the evidence does not support a confident answer, say: "The available sources do not provide enough evidence to answer this confidently." Do not guess, invent facts, or add outside knowledge. Keep the answer focused and use {language}. When a source supports a statement, cite it with the exact source marker shown (for example [SOURCE 1]).
+
+QUESTION:
+{question}
+
+EVIDENCE:
+{context}

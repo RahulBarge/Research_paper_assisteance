@@ -1,6 +1,7 @@
 """Validated environment-backed application settings."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -31,6 +32,13 @@ class Settings(BaseSettings):
     database_connect_timeout_seconds: int = Field(default=3, gt=0)
     redis_timeout_seconds: float = Field(default=2.0, gt=0)
     qdrant_timeout_seconds: float = Field(default=2.0, gt=0)
+    upload_storage_dir: Path = Path("data/uploads")
+    max_document_size_bytes: int = Field(default=25 * 1024 * 1024, gt=0)
+    web_fetch_timeout_seconds: float = Field(default=10.0, gt=0)
+    embedding_dimensions: int = Field(default=768, gt=0, le=3072)
+    embedding_batch_size: int = Field(default=32, gt=0, le=128)
+    embedding_retries: int = Field(default=3, ge=0, le=10)
+    qdrant_collection_name: str = "researchgpt_chunks"
 
     chunk_size: int = Field(default=700, gt=0)
     chunk_overlap: int = Field(default=100, ge=0)
@@ -38,6 +46,7 @@ class Settings(BaseSettings):
     bm25_top_k: int = Field(default=24, gt=0)
     hybrid_top_k: int = Field(default=24, gt=0)
     rerank_top_k: int = Field(default=6, gt=0)
+    hybrid_vector_weight: float = Field(default=0.5, ge=0, le=1)
     reranker_model: str = "BAAI/bge-reranker-v2-m3"
     prompt_version: str = "v1"
     ragas_enabled: bool = False
