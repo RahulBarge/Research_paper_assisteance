@@ -86,5 +86,12 @@ def test_rate_limit_counts_and_cache_degrades_open_on_redis_error(monkeypatch: p
     assert service.allow_request("127.0.0.2", limit=1, window_seconds=10)
     from app.core import config
 
-    monkeypatch.setattr(config, "get_settings", lambda: config.Settings(app_env="production"))
+    monkeypatch.setattr(
+        config,
+        "get_settings",
+        lambda: config.Settings(
+            app_env="production",
+            database_url="postgresql+psycopg://test_user:test_password@localhost:5432/test_db",
+        ),
+    )
     assert not service.allow_request("127.0.0.3", limit=1, window_seconds=10)
