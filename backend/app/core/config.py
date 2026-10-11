@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     def validate_chunk_overlap(self) -> "Settings":
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_SIZE")
+        if self.app_env.strip().lower() == "production":
+            if "database_url" not in self.model_fields_set or not self.database_url.strip():
+                raise ValueError("DATABASE_URL must be explicitly configured when APP_ENV=production")
         return self
 
 

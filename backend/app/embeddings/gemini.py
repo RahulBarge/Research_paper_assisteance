@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 class EmbeddingModelClient(Protocol):
-    def embed_content(self, *, model: str, contents: list[str] | str, config: object) -> object: ...
+    def embed_content(self, *, model: str, contents: list[str | types.Content] | str | types.Content, config: object) -> object: ...
 
 
 class EmbeddingError(RuntimeError):
@@ -68,9 +68,17 @@ class EmbeddingService:
         last_error: Exception | None = None
         for attempt in range(self.settings.embedding_retries + 1):
             try:
+                # Embedding 2 aggregates multiple strings into one vector. Separate
+                # Content objects tell Gemini to return one embedding per chunk.
+                if self.settings.gemini_embedding_model.startswith("gemini-embedding-2") and len(texts) > 1:
+                    contents: list[str | types.Content] | str | types.Content = [
+                        types.Content(parts=[types.Part.from_text(text=text)]) for text in texts
+                    ]
+                else:
+                    contents = texts if len(texts) > 1 else texts[0]
                 result = self.client.embed_content(
                     model=self.settings.gemini_embedding_model,
-                    contents=texts if len(texts) > 1 else texts[0],
+                    contents=contents,
                     config=config,
                 )
                 embeddings = getattr(result, "embeddings", None)

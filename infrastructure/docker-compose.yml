@@ -4,9 +4,10 @@ services:
       context: ..
       dockerfile: backend/Dockerfile
     env_file:
-      - ../.env
+      - path: ../.env
+        required: false
     environment:
-      DATABASE_URL: postgresql+psycopg://researchgpt:${POSTGRES_PASSWORD:-researchgpt}@postgres:5432/researchgpt
+      DATABASE_URL: postgresql+psycopg://researchgpt:${POSTGRES_PASSWORD:?required}@postgres:5432/researchgpt
       REDIS_URL: redis://redis:6379/0
       QDRANT_URL: http://qdrant:6333
       CORS_ALLOWED_ORIGINS: '["http://localhost:3000"]'
@@ -47,7 +48,7 @@ services:
     environment:
       POSTGRES_DB: researchgpt
       POSTGRES_USER: researchgpt
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-researchgpt}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:

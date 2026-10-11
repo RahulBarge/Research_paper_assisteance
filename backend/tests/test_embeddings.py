@@ -17,7 +17,11 @@ class FakeEmbeddingClient:
         if self.failures:
             self.failures -= 1
             raise RuntimeError("transient")
-        texts = contents if isinstance(contents, list) else [contents]
+        inputs = contents if isinstance(contents, list) else [contents]
+        texts = [
+            item.parts[0].text if hasattr(item, "parts") else item
+            for item in inputs
+        ]
         return SimpleNamespace(
             embeddings=[SimpleNamespace(values=[float(len(text) + index)] * self.dimension) for index, text in enumerate(texts)]
         )
@@ -44,7 +48,8 @@ def test_embedding_service_batches_documents_and_uses_retrieval_task_types(monke
 
     assert len(vectors) == 3 and len(query) == 3
     assert len(client.calls) == 3
-    assert client.calls[0]["contents"] == ["one", "two"]
+    content_batch = client.calls[0]["contents"]
+    assert [item.parts[0].text for item in content_batch] == ["one", "two"]
     assert client.calls[0]["config"].task_type == "RETRIEVAL_DOCUMENT"
     assert client.calls[-1]["config"].task_type == "RETRIEVAL_QUERY"
 
